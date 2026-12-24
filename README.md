@@ -9,8 +9,9 @@
   <img src="https://img.shields.io/badge/Wireless-ESP32--S3-2D7F72" alt="ESP32-S3">
   <img src="https://img.shields.io/badge/RTOS-FreeRTOS-6E5AA8" alt="FreeRTOS">
   <img src="https://img.shields.io/badge/Framework-ESP--IDF%206.1-2D7F72" alt="ESP-IDF 6.1">
-  <img src="https://img.shields.io/badge/ADC-ADS1256-C46210" alt="ADS1256">
-  <img src="https://img.shields.io/badge/Protocol-CRC--16-B14E4A" alt="CRC-16 Protocol">
+  <img src="https://img.shields.io/badge/ADC-ADS1256%2024--bit-C46210" alt="ADS1256">
+  <img src="https://img.shields.io/badge/Cloud-ThingsBoard%20%2F%20MQTT-007ACC" alt="ThingsBoard MQTT">
+  <img src="https://img.shields.io/badge/Bus-RS485%20%2F%20CAN%20%2F%20CRC--16-B14E4A" alt="Industrial Bus">
   <img src="https://github.com/Ccmra404/stm32f103zet6-industrial-acquisition-controller/actions/workflows/build.yml/badge.svg" alt="Build">
   <a href="https://github.com/Ccmra404/stm32f103zet6-industrial-acquisition-controller/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/Release-v1.0.0-1F6FEB" alt="Release v1.0.0"></a>
 </p>
@@ -19,8 +20,9 @@
   <a href="#项目能力">项目能力</a> |
   <a href="#软件系统">软件系统</a> |
   <a href="#通信协议">通信协议</a> |
+  <a href="#本地自治与双核-ota-架构">自治与 OTA</a> |
   <a href="#硬件系统">硬件系统</a> |
-  <a href="#构建与验证">构建与验证</a> |
+  <a href="#构建">构建与验证</a> |
   <a href="#项目资料">项目资料</a>
 </p>
 
@@ -41,37 +43,25 @@
 
 ## 项目能力
 
-| 层面 | 当前实现 |
+| 层面 | 系统设计与实现概览 |
 | --- | --- |
-| 实时软件 | FreeRTOS 1 ms tick、抢占式调度、CMSIS-RTOS V2、6 个业务任务、任务活性监督、IWDG、ADC DMA、UART DMA 空闲接收和继电器脉冲定时器 |
-| 桥接软件 | UART1 解析、命令队列、ACK 重试、串口控制台、HTTPS Web 控制台、WiFi Station、MQTT 遥测和 Home Assistant Discovery |
-| 通信协议 | `AA 55` 帧头、版本、消息类型、序号、长度、256 字节载荷和 CRC-16 |
-| 状态管理 | `device_state` 统一保存设备快照，使用 mutex 保证任务读取一致性 |
-| 采集控制 | 8 路 24 位模拟采集、PT100 或 PT1000 温度采集、8 路隔离数字输入、8 路继电器和 2 路模拟输出 |
-| 现场通信 | RS485、RS232 和 CAN，收发器与控制侧隔离；RS232 与 CAN 中断接收后上报到网络侧 |
-| Modbus RTU | RS485 从站（`0x03`、`0x06`、`0x10`）与主站请求编解码库，主机侧单元测试覆盖 |
-| 监控界面 | 自写 Tabler 控制台、Home Assistant 实体模型和 Mushroom 原生 Dashboard |
-| 工程实现 | STM32 与 ESP32-S3 两套固件独立构建，共享协议和 Modbus 通过 GitHub Actions 自动测试 |
+| 异构双核架构 | **STM32F103ZET6（实时控制面）+ ESP32-S3（网络业务面）**，实时采样/控制与网络/云端业务物理隔离，断网不影响本地闭环自治 |
+| 硬实时固件 | FreeRTOS 1 ms 抢占式调度（6 个分层任务）、DMA 空闲中断 + 环形缓冲非阻塞收发、IWDG 联锁任务活性与栈水位监控、8 路非阻塞继电器脉冲定时器 |
+| 高精度采集控制 | `ADS1256`（8 路 24-bit ADC）、`MAX31865`（PT100/PT1000 测温）、8 路光耦隔离 DI 消抖、8 路继电器输出、2 路模拟输出（0–10V / 4–20mA） |
+| 可靠板间通信 | 自研 `AA 55` 二进制 UART 协议（帧序号 + `CRC-16/CCITT-FALSE` + 500 ms 超时 ACK 重传 + 最近 16 条命令幂等去重），杜绝链路重传误触发继电器 |
+| 工业现场总线 | RS485 Modbus RTU 从站（`0x03`/`0x06`/`0x10`）与主站编解码库；RS232（UART4）与 CAN 总线（硬件滤波、中断队列上报与容错规范）隔离转发 |
+| 云端测控与界面 | ESP-IDF 6.1 经 TLS MQTT 原生接入 **ThingsBoard Cloud**（遥测 + RPC 控制）并兼容 Home Assistant Discovery、本地 HTTPS Web 控制台与 Tabler 监控面板 |
+| 自治安全与 OTA | 本地规则引擎、双扇区乒乓 CRC 存储、HardFault 快照与故障安全状态机、Modbus TCP / 断网缓存补传、**STM32 分区 Bootloader + ESP32 双分区双核 OTA** 架构规范（见 `Software/` 专题文档） |
+| 工程与自动化 | STM32（Keil MDK）与 ESP32-S3（ESP-IDF 6.1）双固件独立构建，共享协议与 Modbus RTU 接入 GitHub Actions 主机侧自动化单元测试 |
 
-已完成代码级功能：
+### 公开基线（`v1.0.0`）已落地验证能力
 
-- STM32 实时采集、控制、状态发布、事件上报和命令处理。
-- ESP32-S3 遥测接收、状态缓存、心跳发送、在线判断、命令队列和 ACK 重试。
-- ESP32-S3 通过 WiFi 连接 MQTT Broker，每 2 秒发布一次 JSON 遥测。
-- ESP32-S3 自动发布 Home Assistant MQTT Discovery，创建遥测、诊断和控制实体。
-- 自写 Tabler 控制台通过 Home Assistant API 显示实时数据并下发控制命令。
-- 继电器掩码、8 路任意时长脉冲、双路模拟输出、故障清除和配置保存命令，模拟输出与继电器都按回读值确认。
-- EEPROM 参数结构包含 `magic`、`version` 和 `crc`，校验失败时回退默认值。
-- STM32 保存最近 16 条命令结果，重复请求不会再次执行输出。
-- 任务活性监督、栈余量、UART 丢包和事件队列丢包可进入统一状态快照。
-- STM32 提供 Modbus RTU 从站，上位机可以读取 AI、电源、温度、DI、继电器和故障位。
-- STM32 以中断方式接收 RS232（UART4）和 CAN 报文，通过 `0x13 BUS_RX` 消息上报，ESP32-S3 转发到 MQTT 主题 `industrial/bus`。
-- 自写控制台下发命令后等待新的 `COMMAND_ACK` 应答结果，并回读继电器掩码确认输出状态，超时或异常时显示具体原因。
+- **STM32 实时控制面**：6 任务分层调度、DMA 空闲中断接收、ADS1256 / MAX31865 / DI 消抖 / 继电器掩码与脉冲 / 双路 DAC 输出与回读确认、EEPROM 参数版本与 CRC 校验。
+- **高可靠通信与幂等保障**：STM32 缓存最近 16 条 `request_id` 执行结果，ESP32-S3 重传复用同一编号时不重复动作继电器；任务活性、栈余量、队列丢包进入统一诊断快照并联动 IWDG。
+- **工业现场总线**：RS485 Modbus RTU 从站与主站帧编解码（主机侧回环单测全绿）；RS232（UART4）与 CAN 中断接收封装 `0x13 BUS_RX` 上报并转发至 MQTT `industrial/bus`。
+- **多云端与本地控制台**：ESP32-S3 原生支持 **ThingsBoard Cloud**（`mqtts://mqtt.thingsboard.cloud:8883`，`v1/devices/me/telemetry` 遥测上报 + `v1/devices/me/rpc/request/+` RPC 控设）、Home Assistant MQTT Discovery 及局域网 HTTPS Web 控制台（带令牌校验与 16 条命令审计）。
 
-保留的扩展入口：
-
-- ESP32-S3 的 OTA 和远程参数服务。
-- LCD、音频和本地人机界面。
+> 仓库 `main` 分支完整开放硬件原理图/PCB、双核基线固件（`v1.0.0`）、共享二进制协议与主机侧单测；进阶本地自治、滤波校准、CAN Bus-Off 恢复与双核防变砖 OTA 架构设计规范归档于 [`Software/AUTONOMY_AND_RELIABILITY.md`](Software/AUTONOMY_AND_RELIABILITY.md) 与 [`Software/DUAL_CORE_OTA.md`](Software/DUAL_CORE_OTA.md)。
 
 ## 软件系统
 
@@ -174,11 +164,13 @@ mqtt <uri>
 reconnect
 ```
 
-### WiFi 与 MQTT
+### WiFi、ThingsBoard 与 MQTT
 
-WiFi 凭据和 MQTT Broker 地址通过控制台写入 NVS，不进入仓库。MQTT 连接成功后，网络任务向 `industrial/telemetry` 发布 AI、RTD、DI、继电器、电源、故障和任务诊断数据。
+WiFi 凭据、ThingsBoard Device Access Token 和 MQTT Broker 地址均通过串口控制台写入 NVS，不进入仓库。设备支持两种云端模式：
+- **ThingsBoard Cloud 模式**（`tb <device-access-token>`）：经 TLS（`mqtts://mqtt.thingsboard.cloud:8883`）向 `v1/devices/me/telemetry` 上报全量遥测，并订阅 `v1/devices/me/rpc/request/+` 响应 `relay` / `pulse` / `dac` / `clear` / `save` / `load` 远程 RPC 控制；
+- **标准 MQTT / Home Assistant 模式**：向 `industrial/telemetry` 发布 JSON 遥测并自动注册 Home Assistant MQTT Discovery 实体，同时提供局域网 HTTPS Web 控制台。
 
-配置方法和 JSON 字段见 [WiFi 与 MQTT](Software/NETWORK.md)。
+完整命令、RPC 格式与 JSON 字段见 [WiFi、ThingsBoard 与 MQTT](Software/NETWORK.md)。
 
 ### 状态一致性
 
@@ -254,6 +246,21 @@ STM32 通过 RS485 提供 Modbus RTU 从站，从站地址为 `1`。支持 `0x03
 同一份 `modbus_rtu` 模块还提供主站侧请求构造函数和响应解析函数（`ModbusRtu_BuildReadRequest()`、`ModbusRtu_BuildWriteSingleRequest()`、`ModbusRtu_BuildWriteMultipleRequest()`、`ModbusRtu_ParseResponse()`），校验从站地址、CRC、异常码和帧长，主站与从站之间已完成回环单元测试。下游从站设备接入 RS485 总线后即可开启轮询。
 
 详细寄存器表见 [Modbus RTU 从站](Software/MODBUS.md)。
+
+## 本地自治与双核 OTA 架构
+
+面向工业现场断网自治、强干扰总线容错与远程无人值守升级需求，系统在 `v1.0.0` 双核实时基线之上规划并归档了完整的可靠性与双核 OTA 架构规范：
+
+```mermaid
+flowchart LR
+    Cloud["ThingsBoard / MQTT / Modbus TCP"] <-->|"TLS 遥测 + 断网缓存补传"| ESP["ESP32-S3 (双 OTA 分区)<br/>ota_0 / ota_1 + 回滚标记"]
+    ESP <-->|"板间 UART / CAN<br/>类 ISO-TP 多帧分包 + ACK"| Boot["STM32 分区 Bootloader<br/>SHA-256 / CRC32 + 启动自检回滚"]
+    Boot --> App["STM32 App (FreeRTOS)<br/>滤波校准 · 规则引擎 · 故障安全状态机"]
+    App --> Store["双扇区 A/B 乒乓 CRC 存储<br/>+ HardFault 现场快照"]
+```
+
+- **采集校准、自治与容错机制**（详见 [`Software/AUTONOMY_AND_RELIABILITY.md`](Software/AUTONOMY_AND_RELIABILITY.md)）：涵盖 24-bit ADC 滑动滤波与两点线性校准、PT100 Callendar-Van Dusen 非线性分段补偿、AT24C32 双扇区乒乓 CRC 掉电存储、轻量本地规则引擎（阈值/DI 联动继电器与 AO）、HardFault 寄存器栈帧快照、三级故障安全状态机（`NORMAL / DEGRADED / FAULT_SAFE`）以及 CAN 硬件滤波分组、非阻塞发送队列与 Bus-Off 自动恢复流程。
+- **云端增强与多通道防变砖 OTA**（详见 [`Software/DUAL_CORE_OTA.md`](Software/DUAL_CORE_OTA.md)）：涵盖 ESP32-S3 双分区（`ota_0/ota_1`）与 STM32 Flash 四分区（`Bootloader / App / Staging / BootMeta`）协同升级、参考 ISO-TP 思想的 UART/CAN 多帧分包重传协议、SHA-256/CRC32 完整校验、启动计数器防变砖自检回滚，以及 Modbus TCP 兼容与断网环形缓存补传设计。
 
 ## 硬件系统
 
@@ -432,14 +439,10 @@ Documentation/
 
 </details>
 
-## 后续方向
+## 演进与持续维护
 
-- 完成 OTA 固件升级和远程参数服务。
-- 增加 LCD 状态页、报警页和参数配置页。
-- 完成 ADS1256、MAX31865 和模拟输出的实板标定。
-- 接入下游 Modbus 从站设备后启用主站轮询（帧编解码和回环测试已完成）。
-- 增加看门狗复位、链路故障和控制命令的自动化联调脚本。
-- 评估电池供电、功耗测量和掉电数据保护。
+- 持续完善 `Software/` 进阶架构规范与主机侧测试向量，推进实板全量程标定（ADS1256 / MAX31865 / AO）与自动化联调回归。
+- 视应用场景扩展板载 LCD 状态页、报警页及低功耗掉电保持验证。
 
 ## 项目资料
 
@@ -447,8 +450,10 @@ Documentation/
 | --- | --- |
 | [软件架构](Software/README.md) | STM32、ESP32-S3、任务划分和模块接口 |
 | [板间协议](Software/PROTOCOL.md) | UART 帧、消息类型、命令和错误码 |
-| [Modbus RTU 从站](Software/MODBUS.md) | RS485 寄存器映射、功能码和异常响应 |
-| [WiFi 与 MQTT](Software/NETWORK.md) | 网络配置、MQTT 主题和遥测 JSON |
+| [Modbus RTU 主从站](Software/MODBUS.md) | RS485 寄存器映射、功能码、主站编解码与异常响应 |
+| [WiFi、ThingsBoard 与 MQTT](Software/NETWORK.md) | 网络配置、ThingsBoard RPC、MQTT 主题与本地 HTTPS 控制台 |
+| [本地自治与可靠性规范](Software/AUTONOMY_AND_RELIABILITY.md) | ADC 滤波校准、PT100 补偿、双扇区乒乓存储、规则引擎、HardFault 快照与 CAN 容错 |
+| [双核防变砖 OTA 与云端扩展规范](Software/DUAL_CORE_OTA.md) | STM32 分区 Bootloader（类 ISO-TP）、SHA-256 回滚、ESP32 双分区联动与 Modbus TCP / 断网缓存 |
 | [Home Assistant 控制台](Software/home-assistant/README.md) | MQTT Discovery、自写 Tabler 控制台和 Mushroom Dashboard |
 | [CubeMX 配置清单](Software/CUBEMX.md) | 时钟、外设、GPIO、DMA 和 FreeRTOS 配置 |
 | [固件说明](Firmware/README.md) | 两套固件的构建、接线和功能范围 |

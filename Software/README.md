@@ -2,8 +2,7 @@
 
 本文说明 STM32、ESP32-S3 和共享协议的分工。软件分为两个独立固件，通过 UART 交换状态、事件和命令。
 
-当前固件已经实现实时控制、桥接、状态缓存、命令确认、WiFi、MQTT 遥测和
-Home Assistant MQTT Discovery。OTA、LCD 和音频属于扩展接口。
+当前基线固件（`v1.0.0`）已实现实时采集控制、板间二进制桥接、状态缓存、ACK 重传与幂等去重、WiFi、**ThingsBoard Cloud MQTT / RPC**、Home Assistant Discovery 及本地 HTTPS Web 控制台。本地自治安全机制与双核防变砖 OTA 架构规范分别归档于 [`AUTONOMY_AND_RELIABILITY.md`](AUTONOMY_AND_RELIABILITY.md) 与 [`DUAL_CORE_OTA.md`](DUAL_CORE_OTA.md)。
 
 ## 设计目标
 
@@ -84,19 +83,18 @@ STM32 使用 FreeRTOS 和 CMSIS-RTOS V2。系统节拍为 `1 ms`，开启抢占�
 | `heartbeat` | 发送 HELLO 和心跳，判断链路离线 | `HeartbeatTask()` |
 | `command_router` | 发送命令、等待 ACK、超时重试 | `CommandRouterTask()` |
 | `console` | 解析 UART0 控制台命令 | `ConsoleTask()` |
-| `network` | WiFi、MQTT、JSON 遥测和 Home Assistant Discovery | `NetworkTask()` |
+| `network` | WiFi、ThingsBoard Cloud MQTT/RPC、Home Assistant Discovery、HTTPS 控制台与 NVS 配置 | `NetworkTask()` |
 | `state cache` | 保存最近一次遥测、诊断、现场总线帧和在线状态 | `s_telemetry`、`s_last_bus_rx`、`s_state_lock` |
 | `bridge_protocol` | 构建和解析协议帧 | `BridgeProtocol_*()` |
 | `diagnostics` | 任务活性、栈余量和错误计数 | `DIAGNOSTICS` 帧 |
 
-以下模块属于扩展接口，当前固件不初始化：
+进阶架构模块设计规范见专题文档：
 
-| 模块 | 计划职责 |
-| --- | --- |
-| `websocket_service` | WebSocket 和远程参数服务 |
-| `ota_service` | 固件下载、校验和升级 |
-| `lcd_ui` | 状态页、报警页和参数页 |
-| `audio_service` | ES8311、NS4150B 和提示音 |
+| 模块 | 架构职责 | 规范文档 |
+| --- | --- | --- |
+| 本地自治与容错 | ADC 滤波校准、PT100 非线性补偿、双扇区乒乓存储、本地规则引擎、HardFault 快照、故障安全状态机与 CAN Bus-Off 恢复 | [AUTONOMY_AND_RELIABILITY.md](AUTONOMY_AND_RELIABILITY.md) |
+| 双核防变砖 OTA 与扩展 | STM32 分区 Bootloader（类 ISO-TP UART/CAN 多帧、SHA-256/CRC32、启动回滚）、ESP32 双分区联动、Modbus TCP 与断网缓存补传 | [DUAL_CORE_OTA.md](DUAL_CORE_OTA.md) |
+| 本地人机扩展 | LCD 状态/报警页与音频提示音扩展接口 | 预留扩展 |
 
 ## 状态管理
 

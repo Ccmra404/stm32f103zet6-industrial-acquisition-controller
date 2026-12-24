@@ -1,7 +1,7 @@
 # Home Assistant + Mushroom
 
-This stack replaces the ThingsBoard dashboard with a self-hosted Home Assistant
-instance and a Mushroom dashboard.
+This stack provides an optional self-hosted Home Assistant instance and Mushroom
+dashboard alongside the native ThingsBoard Cloud MQTT mode.
 
 ## Architecture
 
@@ -54,11 +54,7 @@ export DOCKER_HOST=unix:///run/podman/podman.sock
 docker compose up -d
 ```
 
-Home Assistant 账号为 `admin`。密码保存在本机 Codex 私密目录：
-
-```text
-C:\Users\zalry\.codex\.sandbox-secrets\home-assistant-owner.json
-```
+Home Assistant 登录账号与密码由部署环境独立配置，不提交至代码仓库。
 
 自写控制台和 Mushroom 原生 Dashboard 都使用同一批 Home Assistant 实体。
 自写控制台的继电器位图支持逐路点击，可单独切换 0 到 7 路输出。
@@ -102,11 +98,7 @@ tb off
 reconnect
 ```
 
-MQTT 密码保存在：
-
-```text
-C:\Users\zalry\.codex\.sandbox-secrets\industrial-controller-mqtt.json
-```
+MQTT 认证密码通过 ESP32-S3 控制台运行时写入 NVS，不进入仓库。
 
 After the ESP32 reconnects, Home Assistant should show a new device named
 `工业采集控制终端` under MQTT.

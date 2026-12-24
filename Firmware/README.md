@@ -93,7 +93,7 @@ ESP32-S3 当前固件包含：
 - 命令队列、ACK 匹配、500 ms 超时和自动重试
 - UART0 控制台命令
 - WiFi Station、NVS 网络配置和 MQTT JSON 遥测
-- Home Assistant MQTT Discovery、可用性主题和自动实体注册
+- ThingsBoard Cloud TLS MQTT / RPC 控制、Home Assistant MQTT Discovery 及自动实体注册
 
 控制台命令：
 
